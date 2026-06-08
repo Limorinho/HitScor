@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 from dataclasses import asdict, dataclass
 from typing import Any
 
@@ -118,6 +119,7 @@ def analyse_frame(frame: np.ndarray) -> DetectionResult:
         board_radius = int(circle[2])
 
     dart_tip = find_dart_tip_candidate(frame, board_center, board_radius)
+    score = calculate_score(dart_tip, board_center, board_radius)
 
     return DetectionResult(
         frame_width=width,
@@ -126,9 +128,58 @@ def analyse_frame(frame: np.ndarray) -> DetectionResult:
         board_center=board_center,
         board_radius=board_radius,
         dart_tip=dart_tip,
-        score=None,
-        message="Frame processed. Scoring is stubbed until board calibration is added.",
+        score=score,
+        message=(
+            "Frame processed."
+            if score is not None
+            else "Frame processed. Waiting for a clear board and dart detection before scoring."
+        ),
     )
+
+
+SEGMENT_ORDER = (20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5)
+SEGMENT_ANGLE_DEGREES = 360 / len(SEGMENT_ORDER)
+
+# Ring boundaries as a fraction of the detected board radius, based on
+# standard dartboard proportions (assumes board_radius is the outer edge
+# of the double ring, i.e. the circle Hough detection locks onto).
+INNER_BULL_RATIO = 0.037
+OUTER_BULL_RATIO = 0.094
+TREBLE_RING_RATIOS = (0.582, 0.629)
+DOUBLE_RING_RATIOS = (0.953, 1.0)
+
+
+def calculate_score(
+    dart_tip: tuple[int, int] | None,
+    board_center: tuple[int, int] | None,
+    board_radius: int | None,
+) -> int | None:
+    if dart_tip is None or board_center is None or not board_radius:
+        return None
+
+    dx = dart_tip[0] - board_center[0]
+    dy = dart_tip[1] - board_center[1]
+    distance_ratio = float(np.hypot(dx, dy)) / board_radius
+
+    if distance_ratio <= INNER_BULL_RATIO:
+        return 50
+    if distance_ratio <= OUTER_BULL_RATIO:
+        return 25
+    if distance_ratio > DOUBLE_RING_RATIOS[1]:
+        return 0
+
+    segment = _segment_for_angle(dx, dy)
+    if TREBLE_RING_RATIOS[0] < distance_ratio <= TREBLE_RING_RATIOS[1]:
+        return segment * 3
+    if DOUBLE_RING_RATIOS[0] < distance_ratio <= DOUBLE_RING_RATIOS[1]:
+        return segment * 2
+    return segment
+
+
+def _segment_for_angle(dx: float, dy: float) -> int:
+    angle = math.degrees(math.atan2(dx, -dy)) % 360
+    index = int((angle + SEGMENT_ANGLE_DEGREES / 2) % 360 // SEGMENT_ANGLE_DEGREES)
+    return SEGMENT_ORDER[index]
 
 
 def find_dart_tip_candidate(

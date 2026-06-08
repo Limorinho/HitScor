@@ -24,4 +24,14 @@ Mobile clients on the same Wi-Fi should connect to:
 ws://YOUR_COMPUTER_LAN_IP:8000/ws/frames
 ```
 
-This prototype detects a probable board circle and a dart-line candidate. Actual dart scoring should come after camera mounting, board calibration, and segment mapping are stable.
+This prototype detects a probable board circle and a dart-line candidate, then maps the dart tip to a dartboard segment/ring to produce a score. Detection accuracy should improve after camera mounting and board calibration are stable.
+
+## Test
+
+```powershell
+cd Backend
+.\.venv\Scripts\Activate.ps1
+pytest
+```
+
+Tests verify board detection, dart-tip detection, and score calculation against your own photos with manually-written expected answers. See [tests/fixtures/README.md](tests/fixtures/README.md) for how to add an image and its answer file.
